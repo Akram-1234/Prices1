@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>أسعار منتجات المصري</title>
+<link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6efe4;--sf:#fffaf1;--ink:#2a1c12;--mut:#7d6853;--ac:#9a5b1a;--ln:#e3d3bb;--chip:#f0e2c8;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17110c;--sf:#211912;--ink:#f1e4d0;--mut:#a8927a;--ac:#e0a458;--ln:#3a2c20;--chip:#2e2318}}
+:root[data-theme="dark"]{--bg:#17110c;--sf:#211912;--ink:#f1e4d0;--mut:#a8927a;--ac:#e0a458;--ln:#3a2c20;--chip:#2e2318}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans Arabic",Tahoma,system-ui,sans-serif;line-height:1.6}
+.wrap{max-width:760px;margin:0 auto;padding:28px 16px 48px}
+h1{font-family:"Reem Kufi","IBM Plex Sans Arabic",Tahoma,serif;font-size:clamp(30px,7vw,46px);margin:0 0 4px;color:var(--ac);letter-spacing:.5px}
+.sub{color:var(--mut);margin:0 0 20px}
+.search{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding:8px 0 12px}
+input[type=search]{width:100%;font:inherit;font-size:18px;padding:14px 16px;border:2px solid var(--ln);border-radius:14px;background:var(--sf);color:var(--ink);outline:none}
+input[type=search]:focus{border-color:var(--ac)}
+.meta{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;color:var(--mut);font-size:14px;margin:6px 2px 10px}
+.list{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:12px 14px}
+.nm{font-weight:600;font-size:17px}
+.no{color:var(--mut);font-weight:400;font-size:13px;margin-inline-end:8px}
+.pr{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.p{background:var(--chip);border-radius:999px;padding:3px 12px;font-weight:600;white-space:nowrap;direction:ltr}
+.p small{font-weight:400;color:var(--mut);margin-inline-start:4px}
+.fz{grid-column:1/-1;font-size:12px;color:var(--mut)}
+.empty{text-align:center;color:var(--mut);padding:40px 0}
+.tools{margin-top:28px;padding-top:16px;border-top:1px dashed var(--ln);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button,label.btn{font:inherit;font-size:14px;padding:9px 14px;border-radius:10px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer}
+button:hover,label.btn:hover{background:var(--chip)}
+#msg{font-size:13px;color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>أسعار منتجات المصري</h1>
+<p class="sub">ابحث باسم المنتج، والبحث يتجاهل الفراغات والهمزات والتاء المربوطة والألف المقصورة.</p>
+<div class="search"><input id="q" type="search" placeholder="اكتب اسم المنتج…" autocomplete="off" autofocus></div>
+<div class="meta"><span id="cnt"></span><span id="src"></span></div>
+<div class="list" id="list"></div>
+<div class="tools">
+<label class="btn">رفع ملف Excel جديد<input id="f" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+<button id="rst" hidden>العودة للملف الأصلي</button>
+<span id="msg"></span>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+var FILE="prices.xlsx";
+var data=[],fromUpload=false;
+var MAP={"ة":"ه","ى":"ي","ٱ":"ا","ک":"ك","ی":"ي","ہ":"ه","ۀ":"ه"};
+function norm(s){
+  s=String(s==null?"":s).toLowerCase().normalize("NFKD");
+  s=s.replace(/[\u064B-\u065F\u0670\u0640\u0654\u0655]/g,"");
+  s=s.replace(/[ةىٱکیہۀ]/g,function(c){return MAP[c]});
+  s=s.replace(/[\u0660-\u0669]/g,function(c){return c.charCodeAt(0)-1632});
+  s=s.replace(/[\u06F0-\u06F9]/g,function(c){return c.charCodeAt(0)-1776});
+  return s.replace(/[^\p{L}\p{N}]+/gu," ").trim();
+}
+function lev(a,b){
+  var m=a.length,n=b.length;if(Math.abs(m-n)>1)return 2;
+  var p=[],i,j;for(j=0;j<=n;j++)p[j]=j;
+  for(i=1;i<=m;i++){var c=[i];for(j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}
+  return p[n];
+}
+function prep(rows){
+  return rows.map(function(r){var n=norm(r[1]);return {no:r[0],name:r[1],usd:r[2],syp:r[3],n:n,c:n.replace(/ /g,""),w:n.split(" ")}});
+}
+function search(q){
+  var nq=norm(q);if(!nq)return data.map(function(d){return {d:d,s:0,fz:false}});
+  var qc=nq.replace(/ /g,""),toks=nq.split(" "),out=[];
+  data.forEach(function(d){
+    var ok=true,fz=false,s=0;
+    if(d.c.indexOf(qc)>-1){s=100-d.c.indexOf(qc)}
+    else{
+      for(var i=0;i<toks.length;i++){
+        var t=toks[i];
+        if(d.n.indexOf(t)>-1||d.c.indexOf(t)>-1){s+=10;continue}
+        var hit=t.length>=4&&d.w.some(function(w){return w.length>=3&&(lev(t,w)<=1||lev(t,w.slice(0,t.length))<=1)});
+        if(hit){fz=true;s+=4}else{ok=false;break}
+      }
+    }
+    if(ok)out.push({d:d,s:s-(fz?50:0),fz:fz});
+  });
+  return out.sort(function(a,b){return b.s-a.s||a.d.no-b.d.no});
+}
+function fmt(x){return Number(x).toLocaleString("en-US",{maximumFractionDigits:2})}
+function render(){
+  var q=document.getElementById("q").value,res=search(q),L=document.getElementById("list");
+  document.getElementById("cnt").textContent=(q.trim()?"النتائج: ":"عدد المنتجات: ")+res.length;
+  document.getElementById("src").textContent=fromUpload?"المصدر: ملف مرفوع":"المصدر: prices.xlsx";
+  if(!res.length){L.innerHTML='<div class="empty">لا توجد نتائج مطابقة</div>';return}
+  L.innerHTML=res.map(function(r){
+    var d=r.d,p="";
+    if(d.usd!=null)p+='<span class="p">'+fmt(d.usd)+'<small>$</small></span>';
+    if(d.syp!=null)p+='<span class="p">'+fmt(d.syp)+'<small>ل.س</small></span>';
+    if(!p)p='<span class="p">—</span>';
+    return '<div class="row"><div class="nm"><span class="no">'+d.no+'</span>'+esc(d.name)+'</div><div class="pr">'+p+'</div>'+(r.fz?'<div class="fz">نتيجة تقريبية</div>':'')+'</div>';
+  }).join("");
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function parseSheet(rows){
+  var h=-1,i,ni=1,ui=2,si=3,no=0;
+  for(i=0;i<Math.min(rows.length,10);i++){
+    var r=(rows[i]||[]).map(norm);
+    var a=r.findIndex(function(x){return x.indexOf("منتج")>-1||x.indexOf("اسم")>-1});
+    if(a>-1){h=i;ni=a;
+      var u=r.findIndex(function(x,k){return k!==a&&x.indexOf("سعر")>-1&&x.indexOf("سوري")<0});
+      var s=r.findIndex(function(x,k){return k!==a&&x.indexOf("سعر")>-1&&x.indexOf("سوري")>-1});
+      if(u>-1)ui=u;if(s>-1)si=s;
+      var n=r.findIndex(function(x){return x.indexOf("رقم")>-1});no=n;break}
+  }
+  var out=[];
+  for(i=h+1;i<rows.length;i++){
+    var r2=rows[i]||[],nm=r2[ni];
+    if(nm==null||String(nm).trim()==="")continue;
+    var num=function(v){v=parseFloat(String(v==null?"":v).replace(/,/g,""));return isNaN(v)?null:v};
+    out.push([no>-1&&r2[no]!=null?r2[no]:out.length+1,String(nm).replace(/\s+/g," ").trim(),num(r2[ui]),num(r2[si])]);
+  }
+  return out;
+}
+function load(rows,up){
+  data=prep(rows);fromUpload=up;
+  document.getElementById("rst").hidden=!up;render();
+}
+document.getElementById("q").addEventListener("input",render);
+document.getElementById("f").addEventListener("change",function(e){
+  var f=e.target.files[0],m=document.getElementById("msg");if(!f)return;
+  if(!window.XLSX){m.textContent="تعذر تحميل مكتبة قراءة Excel، تحقق من الاتصال.";return}
+  var rd=new FileReader();
+  rd.onload=function(){
+    try{
+      var wb=XLSX.read(rd.result,{type:"array"});
+      var rows=parseSheet(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:null}));
+      if(!rows.length){m.textContent="لم أجد منتجات في الملف.";return}
+      load(rows,true);m.textContent="تم تحميل "+rows.length+" منتج من الملف.";
+    }catch(x){m.textContent="تعذرت قراءة الملف."}
+  };
+  rd.readAsArrayBuffer(f);e.target.value="";
+});
+function loadFile(){
+  var m=document.getElementById("msg");
+  m.textContent="جاري تحميل الأسعار…";
+  fetch(FILE+"?v="+Date.now()).then(function(r){
+    if(!r.ok)throw new Error("HTTP "+r.status);return r.arrayBuffer();
+  }).then(function(buf){
+    var wb=XLSX.read(buf,{type:"array"});
+    var rows=parseSheet(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:null}));
+    load(rows,false);m.textContent="";
+  }).catch(function(){
+    m.textContent="تعذر تحميل الملف "+FILE+". تأكد أنه بجانب index.html وأن الصفحة تعمل عبر GitHub Pages، أو ارفع الملف يدوياً.";
+  });
+}
+document.getElementById("rst").addEventListener("click",loadFile);
+window.addEventListener("load",loadFile);
+</script>
+</body>
+</html>
